@@ -240,3 +240,107 @@ const rnd=n=>Math.floor(Math.random()*n)
  const undo=button($('random'),'↶ Undo',()=>{prev();undo.disabled=true;refresh()});undo.disabled=true
 })
 focusBeat();refresh()
+function modal(title){
+ article.innerHTML='<h2>'+title+'</h2><hr>'
+ dialog.showModal()
+}
+function checkPatterns(p){
+ return Array.isArray(p)&&p.length===20&&p.every(x=>Number.isInteger(x.sig)&&meters[x.sig]&&Array.isArray(x.notes)&&x.notes.length===64&&x.notes.every(n=>Number.isInteger(n)&&n>=0&&n<=65535))
+}
+function valid(x){
+ const inRange=(v,a,b)=>Number.isFinite(v)&&v>=a&&v<=b
+ return checkPatterns(x.patterns)&&[0,1].includes(x.bank)&&Number.isInteger(x.mask)&&inRange(x.mask,0,1023)&&typeof x.jmj==='boolean'&&(x.jmj||x.mask&&!(x.mask&(x.mask-1)))&&inRange(x.bpm,1,240)&&Number.isInteger(x.bpm)&&inRange(x.volume,0,4)&&inRange(x.balance,0,1)&&inRange(x.accent,.5,2)&&Array.isArray(x.voices)&&x.voices.length===15&&x.voices.every((v,i)=>Array.isArray(v)&&v.length===7&&v.every((n,j)=>[3,4,5].includes(j)&&!defaults().voices[i][j]?n===0:inRange(n,i===8&&j===4?2000:ranges[j][1],ranges[j][2])))
+}
+$('files').onclick=()=>{
+ modal('Import / Export')
+ for(const kind of ['Loop','Kit','Stems','MIDI','Card','Preset']){
+ const b=button(article,'Export '+kind,async()=>{
+ b.disabled=true
+ try{
+ const snapshot=copy(s)
+ if(kind==='MIDI')download('FYUB.mid',midiFile(module,snapshot))
+ else if(['Card','Preset'].includes(kind))download(kind+'.json',JSON.stringify(kind==='Card'?{patterns:s.patterns}:s))
+ else download(kind+(kind==='Loop'?'.wav':'.zip'),await renderFile(module,snapshot,kind))
+ }catch(err){alert(err)}finally{b.disabled=false}
+ })
+ }
+ article.insertAdjacentHTML('beforeend','<hr>Import Card / Preset / MIDI<br><input type="file" accept=".json,.mid,.midi"><p>MIDI → current edit slot, one cycle. Audio → 44.1 kHz stereo. External clock → displayed BPM.</p>')
+ article.querySelector('input').onchange=async ev=>{
+ const f=ev.target.files[0];if(!f)return
+ try{
+ if(/\.midi?$/i.test(f.name)){
+ const {pattern,bpm}=readMidi(new Uint8Array(await f.arrayBuffer()),e,current().sig)
+ current().notes=pattern;if(bpm)s.bpm=Math.min(240,bpm);dirty()
+ }else{
+ const x=JSON.parse(await f.text())
+ if(x.voices&&valid(x)){s={...x,external:false};focusBeat()}
+ else if(!x.voices&&checkPatterns(x.patterns)){s.patterns=x.patterns;db.cards.push({name:f.name,patterns:copy(x.patterns)})}
+ else throw Error('Invalid card or preset')
+ s.custom=true;refresh()
+ }
+ dialog.close()
+ }catch(err){alert(err)}
+ }
+}
+let output,stamp=0,period=0
+function clockOut(start=true){
+ clearInterval(clockTimer)
+ if(!output||s.external)return
+ if(start)output.send([run?250:252])
+ if(!run)return
+ let next=performance.now()
+ clockTimer=setInterval(()=>{
+ const now=performance.now()
+ if(next<now-50)next=now
+ while(next<now+10){output.send([248],next);next+=2500/s.bpm}
+ },5)
+}
+function receive({data:[cmd,n,v],timeStamp}){
+ if(cmd===248&&s.external){
+ if(stamp&&timeStamp-stamp>4&&timeStamp-stamp<500){
+ period=period?.9*period+.1*(timeStamp-stamp):timeStamp-stamp
+ const bpm=Math.min(240,Math.round(2500/period))
+ s.bpm=bpm;$('tempo').textContent=bpm
+ }
+ stamp=timeStamp;send({clock:true});return
+ }
+ if(cmd===250||cmd===251||cmd===252){
+ if(cmd===250&&run)play(false)
+ play(cmd!==252);return
+ }
+ const type=cmd>>4
+ if(type===11&&(n===120||n===123))return $('panic').click()
+ if(type!==11&&type!==9&&type!==8)return
+ const cc=type===11,key=(cc?'cc':'note')+n
+ if(learn!=null&&(cc||type===9&&v)){
+ db.learn[key]=learn;learn=null;sync();dialog.close();return
+ }
+ const target=db.learn[key]??(!cc?notes.indexOf(n):-1)
+ if(target<0)return
+ if(target<15)hit(target,type===8?0:v)
+ else if(target<21){
+ const input=$('knobs').querySelectorAll('input')[target-15]
+ input.value=+input.min+v/127*(input.max-input.min);input.oninput()
+ }else if(type!==8&&v)target===31?play(!run):choose(target-21)
+}
+dialog.onclose=()=>learn=null
+$('midi').onclick=async()=>{
+ modal('MIDI')
+ if(!navigator.requestMIDIAccess){article.append('Web MIDI unavailable');return}
+ try{
+ midiAccess??=await navigator.requestMIDIAccess()
+ for(const input of midiAccess.inputs.values())input.onmidimessage=receive
+ const outputs=[...midiAccess.outputs.values()]
+ const ports=options(document.createElement('select'),['Clock out off',...outputs.map(x=>x.name)],outputs.indexOf(output)+1)
+ ports.onchange=()=>{output?.send([252]);output=outputs[ports.selectedIndex-1];clockOut()}
+ article.append(midiAccess.inputs.size+' inputs ',ports)
+ const clock=button(article,s.external?'External Clock':'Internal Clock',()=>{
+ play(false);s.external=!s.external;sync();clock.textContent=s.external?'External Clock':'Internal Clock'
+ })
+ article.insertAdjacentHTML('beforeend','<hr>Learn note / CC<br>')
+ const pick=options(document.createElement('select'),[...drums,...panel.map(x=>x[0]),...names.slice(0,10).map((_,i)=>'Button '+(i+1)),'Start / Stop'],selected)
+ article.append(pick)
+ const b=button(article,'Learn',()=>{learn=pick.selectedIndex;b.textContent='Listening…'})
+ button(article,'Clear mappings',()=>{db.learn={};sync();dialog.close()})
+ }catch(err){article.append(String(err))}
+}
