@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="de">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FYUB • Mini Pops 7</title>
+<link rel="stylesheet" href="style.css">
+<header><strong><i>▰▰▰</i> DATENZWERGS EDELSCHROTT</strong><span id="status">● LOCAL</span><button id="midi">MIDI</button><button id="rec">● REC</button><button id="files">⇅ Import / Export</button><button id="panic">Panic</button></header>
+<main>
+<section id="panel">
+<div class="brand"><b>FYUB</b><div>MINI POPS <em>7</em></div><small>RHYTHM COMPUTER</small></div>
+<div class="transport"><div class="display"><span id="tempo">112</span> BPM <span id="pulse">●</span></div><button id="start">▶ Start</button></div>
+<div id="knobs"></div>
+</section>
+<section class="rhythm">
+<div class="bar"><h2>Rhythm</h2><button id="a">A</button><button id="b">B</button><div class="spacer"></div><button id="mode"></button><button id="saveCombo">+ Save</button><select id="combos" aria-label="Combinations"></select></div>
+<div id="buttons"></div>
+</section>
+<section class="deck">
+<div class="bar"><button id="cardTab">Pattern Card</button><button id="advTab">Advanced</button><div class="spacer"></div><select id="cards" aria-label="Card"></select><button id="saveCard">Save as</button></div>
+<div id="tools" class="bar"></div><div id="grid"></div>
+</section>
+<footer id="random"></footer>
+</main>
+<dialog><form method="dialog"><button>✕</button></form><article></article></dialog>
+<script type="module" src="app.js"></script>
+</html>
